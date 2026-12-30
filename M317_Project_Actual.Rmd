@@ -1,0 +1,255 @@
+---
+title: "Statistical Analysis of ATP Tennis Data"
+author: "Hunarpal Singh Kohli"
+date: "`r Sys.Date()`"
+output:
+  pdf_document:
+    toc: true
+    fig_caption: true
+geometry: margin=1in
+header-includes:
+  - \usepackage{caption}
+---
+
+\listoffigures
+\listoftables
+\newpage
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(fig.width = 10, fig.height = 5, echo = TRUE, eval = TRUE, comment = "")
+library(knitr)
+library(tidyverse)
+```
+
+# Introduction
+
+This project was done to fulfill the requirements of MAT317: Introduction
+to Statistical Learning.
+
+This analysis could be useful for TV broadcasters to better plan out their networks for the day. As for the classification it could be very useful for coaches to analyse their opponents.  
+
+## Reserach questions
+
+1.Regression Question-
+Can match duration (Duration_Minutes) be predicted using the number of aces served by the winning player (Winner_Aces) and the type of court surface (Surface)?
+
+2.Classification Question
+Can the dominant hand of the match winner (Winner_Handedness: Left or Right) be classified using the player’s height (Winner_Height) and court surface (Surface)?
+
+
+
+## Data set desription
+
+The dataset used for this analysis is the *2024 ATP Match Results* databse. It is maintained by *Jeff Sackmann*. It provides a record of every professional match played on the ATP Tour for the season. 
+
+### Source
+
+Jeff Sackmann's Tennis ATP GitHub.
+
+### URL:
+
+https://github.com/JeffSackmann/tennis_atp
+
+### Collection: 
+
+The data is compiled from ATP match reports and tournament logs. It includes matches from all surfaces and various tour levels(Grand Slams, Masters, etc.) Additionally, the data includes quite a few in-game statistics.
+
+### Relevant Variables
+To answer or research questions, we have narrowed down the dataset to the following variables. 
+
+Match Duration (Response variable for regression): This is a numerical varaible representing the math length in minutes.
+
+Winner's Dominant Hand (Response for classification): This is a categorical variable indicating whether the match winner is right-handed (R) or left-handed (L)
+
+Court Surface (Predictor): This is a cateogrical variable identifying the type of court. The levels are Hard, Clay and Grass
+
+Number of Aces (Predictor): This is a variable represenitng the total number of "aces" hit by the winning player
+
+Winner's Height (Predictor): This variable tells us the winner's height in centimeters.
+
+Winner's rank (Predictor): A numerical variable representing the world ranking of the winner at the time of the match. 
+
+Quick Note: In the dataset there are a lot of NA's for the variable "Seed". After some digging I found out this is because only top players are seeded and hence very few matches actually contain sedded players. 
+
+
+
+### R OUTPUT
+
+```{r message=FALSE, echo = FALSE}
+library(tidyverse)
+
+atp <- read_csv("https://raw.githubusercontent.com/JeffSackmann/tennis_atp/master/atp_matches_2024.csv")
+library(kableExtra)
+
+data.frame(
+  Measure = c("Rows", "Columns"),
+  Value = c(nrow(atp), ncol(atp))
+) %>%
+  knitr::kable(caption = "Dimensions of the atp dataset") %>%
+  kable_styling(full_width = FALSE, position = "left")
+atp <- atp %>% filter(minutes > 0, !is.na(minutes), !is.na(winner_ht))
+
+```
+This indicates that the datset contains 3076 rows and 49 columns. 
+```{r, echo = FALSE}
+atp %>% 
+  select(tourney_name, surface, winner_name, winner_ht, minutes, w_ace) %>% 
+  head(3)
+```
+
+This is just a preview of the first three rows of the dataset.
+
+
+# Statistical Methods
+
+## Regression 
+To answer our regression question (predicting match duration) we will use two regression techniques we have learned: Multiple Linear Regression and K-nearest Neighbours regression. 
+
+*Multiple Linear Regression -*
+
+$Y$= match duration, $X_1$= number of aces served by the winning player, $X_2$= variable for clay surface, $X_3$= variable for grass surface, with hard surface being the baseline . The model can be written as : $Y = B_0 + B_1X_1 + B_2X_2 + B_3X_3 + \epsilon$
+
+This model will allow us to estimate the change in match duration based on additional aces and the difference in the type of court the matches are played. Multiple regression models provide clear interpretability,
+for example $B_1$ tells us the increase in duration per additional ace. 
+
+*K-Nearest Neighbors Regression -*
+
+Our second technique is K-Nearest Neighbours (KNN) Regression, a method that predicts the match duration by averaging the durations of a constant K(K=1,2,3) most similar matches based on predictor values.
+
+To explain in simpler terms -  For example, if we want to predict the duration of a match where the winner served a certain number of aces and played on a particular surface, the method finds other matches in the dataset with similar characteristics. It then estimates the match duration by taking the average duration of those similar matches.
+
+We chose this method because the relationship between aces and match duration may not follow a simple straight-line pattern. In some cases, players who serve a very high number of aces may win points quickly, leading to shorter matches. KNN is useful in such situations because it does not assume any fixed mathematical relationship between the variables. Instead, it learns patterns directly from the data.
+
+We could use a 10-fold cross-validation where we test the model on K=10 most similar matches from the data.
+
+
+
+```{r, echo=FALSE}
+library(knitr)
+
+atp %>%
+  summarise(
+    Count = n(),
+    Mean = round(mean(minutes), 2),
+    Min = min(minutes),
+    Median = median(minutes),
+    Max = max(minutes)
+  ) %>%
+  kable(
+    format = "latex",
+    booktabs = TRUE,
+    caption = "Summary Statistics for Match Duration (Minutes)",
+    align = "c"
+  ) %>%
+  kable_styling(latex_options = c("hold_position"))
+```
+
+ 
+
+```{r, fig.cap= "Distribution of Match Duration (Minutes) for the 2024 ATP Season", message = FALSE, echo = FALSE}
+ggplot(atp, aes(x = minutes)) +
+  geom_histogram(fill = "steelblue", color = "white", bins = 30) +
+  labs(x = "Match Duration (minutes)", 
+       y = "Number of Matches") +
+  theme_minimal()
+```
+
+This figure provides us a visual summary of match lengths during the 2024 season. As we can see there is a wide variety of match durations during the season.
+
+```{r, fig.cap= "Relationship between winner's aces and total match duration", echo = FALSE, message=FALSE}
+
+ggplot(atp, aes(x = w_ace, y = minutes)) +
+  geom_point(alpha = 0.3, color = "darkblue") +
+  geom_smooth(method = "lm", color = "red", se = FALSE) +
+  labs(x = "Number of Aces Served by Winner", 
+       y = "Match Duration (minutes)") +
+  theme_minimal()
+```
+
+This graph helps us see the relationship between number of aces served by the iwnning player and the match duration. As we can see here with more number of aces served by the winner during the match the length of the match tends to get longer. This is likely cause with more aces, the match likely means it is competitive leading to longer matches, on average. 
+
+```{r, fig.cap= "Comparison of match duration across different court surfaces", echo = FALSE}
+ggplot(atp, aes(x = surface, y = minutes, fill = surface)) +
+  geom_boxplot() +
+  scale_fill_brewer(palette = "Set2") +
+  labs(x = "Court Surface", 
+       y = "Match Duration (minutes)") +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+This visual gives us a better indication of how the surface of the match affects its duration. We can see how while all surfaces have similar distributions there are differences in match duration between each other. 
+
+## Classification
+
+\begin{center}
+
+```{r echo=FALSE}
+obs_table <- as.data.frame(table(atp$winner_hand))
+colnames(obs_table) <- c("Hand", "Frequency")
+print(obs_table, row.names = FALSE)
+```
+
+\end{center}
+
+To answer our classification research question (predicting the dominant hand of the match winner) we will use 2 classification techniques learned in class: Logistic Regression and Linear Discriminant Analysis (LDA).
+
+Logistic Regression - 
+Y=1 if the match winner is left-handed,Y=0 if the match winner is right-handed, X1=Winner height, X2= variable for clay surface,X3= variable with grass surface, hard surface is again a baseline category. The model can be written as : 
+
+$log(\frac{p}{1-p}) = B_0 + B_1X_1 + B_2X_2 + B_3X_3 + \epsilon$, where p is the probability that Y=1(winner is left-handed). This method allows us to model how the probability of being left-handed changes with player height and court surface.
+
+Linear Discriminant Analysis (LDA)-
+
+Linear Discriminant Analysis (LDA) classifies players by comparing their characteristics- such as height and court surface they played on to the typical patterns seen among left-handed and right-handed winners in the dataset. It simply looks at how similar a player is to each group and then assigns them to the group they most closely fit in. 
+
+```{r, echo = FALSE}
+hand_tab <- as.data.frame(table(atp$winner_hand))
+hand_tab$Var1 <- recode(hand_tab$Var1, "L" = "Left", "R" = "Right")
+
+knitr::kable(hand_tab,
+             col.names = c("Winner Hand", "Number of Matches Won"),
+             caption = "Distribution of winning players by dominant hand")
+```
+
+
+
+
+```{r fig.cap= "The distribution of winning players by dominant hand", echo = FALSE}
+ggplot(atp, aes(x = winner_hand, fill = winner_hand)) +
+  geom_bar() +
+  scale_fill_manual(values = c("L" = "orange", "R" = "blue")) +
+  labs(x = "Winner's Hand (L = Left, R = Right)", 
+       y = "Number of Matches Won") +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+The table above illustrates the distribution of winning players based on their dominant hand. In our dataset, we can see that right handed winners significantly outnumber left handed. This is representative of the population as well. 
+
+
+```{r fig.cap="Proportion of wins by dominant hand across different court surfaces", echo = FALSE}
+
+ggplot(atp, aes(x = surface, fill = winner_hand)) +
+  geom_bar(position = "fill") +
+  scale_fill_manual(values = c("L" = "#E69F00", "R" = "#56B4E9")) +
+  labs(x = "Court Surface", y = "Proportion of Wins", fill = "Winner's Hand") +
+  theme_minimal()
+```
+
+This graph is demonstrating how Left and Right handed people perform on different court conditions. From this we can see that there's not really much difference between left and right win rates, considering their populations, between any court surfaces
+
+```{r, fig.cap="Comparison of winner's height across dominant hands (Left vs. Right)", echo = FALSE}
+ggplot(atp, aes(x = winner_hand, y = winner_ht, fill = winner_hand)) +
+  geom_boxplot() +
+  scale_fill_manual(values = c("L" = "#E69F00", "R" = "#56B4E9")) +
+  labs(x = "Winner's Hand (L = Left, R = Right)", 
+       y = "Winner's Height (cm)") +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+This figure helps us compare the variable winners hand and height to see if the winner's height can give us any information on the winner's hand which will help us see how useful opf a predictor height is. In this case we can see some disparity based on the hands but it is not drastic either. 
+
+
+
